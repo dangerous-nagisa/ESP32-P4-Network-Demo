@@ -1,0 +1,6 @@
+Command: ninja confserver
+info: INFO: Symbol BSP_I2S_NUM defined in multiple locations (see below). Please check if this is a correct behavior or a random name match:
+    E:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\common_components\bsp_extra\Kconfig:2
+    E:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\lvgl_demo_v9\managed_components\espressif__esp32_p4_function_ev_board_noglib\Kconfig:30
+Server running, waiting for requests on stdin...
+Saving config to e:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\lvgl_demo_v9\sdkconfig...

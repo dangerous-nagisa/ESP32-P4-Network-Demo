@@ -1,0 +1,12 @@
+{
+    "idf.currentSetup": "E:/Espressif/frameworks/esp-idf-v5.5.3/",
+    "idf.openOcdConfigs": [
+        "board/esp32p4-builtin.cfg"
+    ],
+    "idf.portWin": "COM16",
+    "idf.customExtraVars": {
+        "OPENOCD_USB_ADAPTER_LOCATION": "2-2",
+        "IDF_TARGET": "esp32p4"
+    },
+    "idf.flashType": "UART"
+}
