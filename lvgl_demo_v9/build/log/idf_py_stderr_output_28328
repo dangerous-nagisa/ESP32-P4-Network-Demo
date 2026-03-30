@@ -1,4 +1,0 @@
-Command: cmake -G Ninja -DPYTHON_DEPS_CHECKED=1 -DPYTHON=E:\Espressif\python_env\idf5.5_py3.11_env\Scripts\python.exe -DESP_PLATFORM=1 -DSDKCONFIG='e:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\lvgl_demo_v9\sdkconfig' -DCCACHE_ENABLE=1 E:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\lvgl_demo_v9
-info: INFO: Symbol BSP_I2S_NUM defined in multiple locations (see below). Please check if this is a correct behavior or a random name match:
-    E:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\lvgl_demo_v9\managed_components\espressif__esp32_p4_function_ev_board_noglib\Kconfig:30
-    E:\0myhxy\000MCU\001Project\smartKeep_2.0\smartKeep_P4\common_components\bsp_extra\Kconfig:2
