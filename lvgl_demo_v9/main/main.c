@@ -16,9 +16,20 @@
 #include "bsp_board_extra.h"
 #include "lv_demos.h"
 #include "lvgl_adapter_init.h"
+#include "app_tasks.h"
+#include "freertos/task.h"
 #include <assert.h>
 
+void start_task(void *pvParameters);
+
 void app_main(void)
+{
+    xTaskCreate(start_task, "start_task", 8192, NULL, 5, NULL);
+
+    vTaskDelete(NULL);
+}
+
+void start_task(void *pvParameters)
 {
     bsp_display_cfg_t cfg = {
         .hw_cfg = {
@@ -39,4 +50,8 @@ void app_main(void)
     // lv_demo_widgets();
 
     esp_lv_adapter_unlock();
+
+    app_tasks_create();
+
+    vTaskDelete(NULL);
 }
