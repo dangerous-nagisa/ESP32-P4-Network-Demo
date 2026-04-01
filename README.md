@@ -1,18 +1,18 @@
 # lvgl_demo_v9
 
-`lvgl_demo_v9` is an ESP-IDF CMake project for `esp32p4`. The repository currently serves as a display demo plus application skeleton, not a finished product implementation.
+`lvgl_demo_v9` 是一个面向 `esp32p4` 的 ESP-IDF CMake 项目。当前仓库用于显示演示与应用骨架搭建，尚不是完整的产品实现。
 
-## Overview
+## 概述
 
-The current startup flow initializes the display and touch path, runs `lv_demo_benchmark()`, and then creates application task skeletons together with IPC placeholders for later business logic integration.
+当前启动流程会初始化显示与触摸链路，运行 `lv_demo_benchmark()`，随后创建应用任务骨架以及 IPC 占位结构，供后续业务逻辑集成使用。
 
-## Current Status
+## 当前状态
 
-- Display-related initialization is in place.
-- The default UI path runs the LVGL benchmark demo.
-- The application layer is still a scaffold intended for follow-up development.
+- 与显示相关的初始化已经就绪。
+- 默认 UI 路径当前运行 LVGL benchmark demo。
+- 应用层仍处于骨架阶段，供后续开发接入。
 
-`main/app_tasks.c` currently creates six FreeRTOS task skeletons:
+`main/app_tasks.c` 当前会创建 6 个 FreeRTOS 任务骨架：
 
 - `Task_UDP_Recv`
 - `Task_Aggregator`
@@ -21,16 +21,16 @@ The current startup flow initializes the display and touch path, runs `lv_demo_b
 - `Task_MQTT_Pub`
 - `Task_Sys_Monitor`
 
-It also reserves the following IPC placeholders:
+同时还预留了以下 IPC 占位：
 
 - UDP to Aggregator ring buffer
 - Aggregator to Algo queue
 - Algo to UI shadow mutex
 - Algo to MQTT queue
 
-## Repository Layout
+## 仓库结构
 
-Key items at the repository root:
+仓库根目录中的关键内容如下：
 
 ```text
 .
@@ -43,50 +43,50 @@ Key items at the repository root:
 `-- dependencies.lock
 ```
 
-Recommended entry points:
+推荐优先阅读的入口：
 
-- `main/main.c`: startup, display initialization, `lv_demo_benchmark()`, and task creation
-- `main/app_tasks.c`: task skeletons and IPC placeholders
-- `components/bsp_extra/`: project-owned BSP extensions
+- `main/main.c`：启动流程、显示初始化、`lv_demo_benchmark()` 与任务创建
+- `main/app_tasks.c`：任务骨架与 IPC 占位
+- `components/bsp_extra/`：项目自有 BSP 扩展
 
-## Dependencies And Target Environment
+## 依赖与目标环境
 
-- Target chip: `esp32p4`
-- Build system: ESP-IDF CMake project
-- Key dependencies:
+- 目标芯片：`esp32p4`
+- 构建系统：ESP-IDF CMake project
+- 关键依赖：
   - `lvgl/lvgl` `9.4.0`
   - `espressif/esp_lvgl_adapter` `0.3.2`
   - `espressif/esp32_p4_function_ev_board_noglib`
   - `chmorgan/esp-audio-player` `1.0.7`
   - `chmorgan/esp-file-iterator` `0.5.3`
-- Partition table:
+- 分区表：
   - `nvs`
   - `phy_init`
   - `factory` `8M`
   - `storage` `7M`
 
-## Build And Flash
+## 构建与烧录
 
-Run from the repository root:
+请在仓库根目录执行：
 
 ```sh
 idf.py menuconfig
 idf.py -p <PORT> flash monitor
 ```
 
-## What Runs Today
+## 当前可运行内容
 
-Current default behavior:
+当前默认行为如下：
 
-1. Initialize display and touch related adapters.
-2. Start `lv_demo_benchmark()`.
-3. Create application task skeletons and IPC placeholders.
+1. 初始化显示与触摸相关适配层。
+2. 启动 `lv_demo_benchmark()`。
+3. 创建应用任务骨架与 IPC 占位。
 
-At this stage, the visible result is the LVGL benchmark demo, while the rest of the application layer remains a development scaffold.
+在现阶段，可见结果主要是 LVGL benchmark demo，其余应用层仍为开发骨架。
 
-## Next Development Entry Points
+## 后续开发入口
 
-- Replace placeholder task loops in `main/app_tasks.c` with real logic.
-- Define real payload types and data flow for the reserved ring buffer, queues, and mutex.
-- Extend or switch the UI flow from `main/main.c`.
-- Add board-specific support as needed under `components/bsp_extra/`.
+- 将 `main/app_tasks.c` 中的占位任务循环替换为实际业务逻辑。
+- 为预留的 ring buffer、queues 与 mutex 定义真实的 payload 类型和数据流。
+- 从 `main/main.c` 继续扩展或切换 UI 流程。
+- 按需在 `components/bsp_extra/` 下补充板级支持。
