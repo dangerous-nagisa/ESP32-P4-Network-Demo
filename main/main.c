@@ -14,11 +14,13 @@
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "bsp_board_extra.h"
-#include "lv_demos.h"
 #include "lvgl_adapter_init.h"
 #include "app_tasks.h"
+#include "app_tasks_network.h"
 #include "freertos/task.h"
 #include <assert.h>
+
+static const char *TAG = "main";
 
 void start_task(void *pvParameters);
 
@@ -46,10 +48,18 @@ void start_task(void *pvParameters)
     ESP_ERROR_CHECK(esp_lv_adapter_lock(-1));
 
     // lv_demo_music();
-    lv_demo_benchmark();
+    // lv_demo_benchmark();
     // lv_demo_widgets();
 
     esp_lv_adapter_unlock();
+
+    esp_err_t err = app_network_bringup_sta();
+    if (err != ESP_OK)
+    {
+        ESP_LOGE(TAG, "WiFi STA bring-up failed: %s", esp_err_to_name(err));
+        vTaskDelete(NULL);
+        return;
+    }
 
     app_tasks_create();
 

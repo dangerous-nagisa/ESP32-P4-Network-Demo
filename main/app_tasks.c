@@ -5,10 +5,7 @@
 
 #include "esp_log.h"
 #include "freertos/task.h"
-
-#define APP_TASK_UDP_RECV_STACK_SIZE          4096
-#define APP_TASK_UDP_RECV_PRIORITY            24
-#define APP_TASK_UDP_RECV_CORE_ID             0
+#include "app_tasks_network.h"
 
 #define APP_TASK_AGGREGATOR_STACK_SIZE        4096
 #define APP_TASK_AGGREGATOR_PRIORITY          20
@@ -21,10 +18,6 @@
 #define APP_TASK_LVGL_HANDLER_STACK_SIZE      20480
 #define APP_TASK_LVGL_HANDLER_PRIORITY        12
 #define APP_TASK_LVGL_HANDLER_CORE_ID         1
-
-#define APP_TASK_MQTT_PUB_STACK_SIZE          4096
-#define APP_TASK_MQTT_PUB_PRIORITY            8
-#define APP_TASK_MQTT_PUB_CORE_ID             0
 
 #define APP_TASK_SYS_MONITOR_STACK_SIZE       3072
 #define APP_TASK_SYS_MONITOR_PRIORITY         4
@@ -42,18 +35,6 @@ SemaphoreHandle_t g_algo_ui_shadow_mutex = NULL;
 QueueHandle_t g_algo_to_mqtt_queue = NULL;
 
 static bool s_app_tasks_created = false;
-
-static void Task_UDP_Recv(void *pvParameters)
-{
-    (void)pvParameters;
-
-    ESP_LOGI(TAG, "Task_UDP_Recv skeleton started");
-
-    for (;;) {
-        /* Placeholder for future UDP receive logic. */
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
 
 static void Task_Aggregator(void *pvParameters)
 {
@@ -91,18 +72,6 @@ static void Task_LVGL_Handler(void *pvParameters)
          * The actual LVGL handler is already managed by esp_lv_adapter,
          * so this task must not call lv_timer_handler() directly.
          */
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
-
-static void Task_MQTT_Pub(void *pvParameters)
-{
-    (void)pvParameters;
-
-    ESP_LOGI(TAG, "Task_MQTT_Pub skeleton started");
-
-    for (;;) {
-        /* Placeholder for future MQTT publish logic. */
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -146,16 +115,6 @@ static void app_tasks_create_workers(void)
     BaseType_t ret;
 
     ret = xTaskCreatePinnedToCore(
-        Task_UDP_Recv,
-        "Task_UDP_Recv",
-        APP_TASK_UDP_RECV_STACK_SIZE,
-        NULL,
-        APP_TASK_UDP_RECV_PRIORITY,
-        NULL,
-        APP_TASK_UDP_RECV_CORE_ID);
-    assert(ret == pdPASS);
-
-    ret = xTaskCreatePinnedToCore(
         Task_Aggregator,
         "Task_Aggregator",
         APP_TASK_AGGREGATOR_STACK_SIZE,
@@ -186,16 +145,6 @@ static void app_tasks_create_workers(void)
     assert(ret == pdPASS);
 
     ret = xTaskCreatePinnedToCore(
-        Task_MQTT_Pub,
-        "Task_MQTT_Pub",
-        APP_TASK_MQTT_PUB_STACK_SIZE,
-        NULL,
-        APP_TASK_MQTT_PUB_PRIORITY,
-        NULL,
-        APP_TASK_MQTT_PUB_CORE_ID);
-    assert(ret == pdPASS);
-
-    ret = xTaskCreatePinnedToCore(
         Task_Sys_Monitor,
         "Task_Sys_Monitor",
         APP_TASK_SYS_MONITOR_STACK_SIZE,
@@ -215,6 +164,7 @@ void app_tasks_create(void)
 
     app_tasks_create_ipc_objects();
     app_tasks_create_workers();
+    app_network_tasks_create();
 
     s_app_tasks_created = true;
     ESP_LOGI(TAG, "application task skeletons and IPC placeholders created");
