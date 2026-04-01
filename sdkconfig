@@ -2464,14 +2464,6 @@ CONFIG_BSP_I2S_NUM=1
 # end of Board Support Package
 
 #
-# Audio playback
-#
-CONFIG_AUDIO_PLAYER_ENABLE_MP3=y
-CONFIG_AUDIO_PLAYER_ENABLE_WAV=y
-CONFIG_AUDIO_PLAYER_LOG_LEVEL=0
-# end of Audio playback
-
-#
 # IoT Button
 #
 CONFIG_BUTTON_PERIOD_TIME_MS=5

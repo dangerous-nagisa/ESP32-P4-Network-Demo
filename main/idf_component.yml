@@ -8,4 +8,5 @@ dependencies:
   espressif/esp_lvgl_adapter:
     version: 0.3.*
     public: true
+  espressif/esp32_p4_function_ev_board_noglib: "*"
   espressif/esp_wifi_remote: ^1.4.2

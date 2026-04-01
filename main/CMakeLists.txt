@@ -8,16 +8,14 @@ idf_component_register(
     REQUIRES
         lvgl__lvgl
         espressif__esp_lvgl_adapter
-        espressif__esp_lcd_ek79007
-        esp_driver_ledc
+        espressif__esp_lcd_ek79007      # LCD 驱动
         esp_wifi
         esp_netif
         lwip
         esp_event
         nvs_flash
         espressif__esp_wifi_remote
-        espressif__esp32_p4_function_ev_board_noglib   # ← 新增：官方 EV 板 BSP
-        bsp_extra                                      # ← 新增：你本地的 bsp_extra
+        bsp_extra                       # 本地 BSP（提供部分头文件）
 )
 
 # LVGL 头文件定义

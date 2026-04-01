@@ -13,7 +13,6 @@
 #include "lvgl.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
-#include "bsp_board_extra.h"
 #include "lvgl_adapter_init.h"
 #include "app_tasks.h"
 #include "app_tasks_network.h"
