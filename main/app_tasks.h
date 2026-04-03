@@ -11,48 +11,78 @@ extern "C" {
 #include "freertos/ringbuf.h"
 #include "freertos/semphr.h"
 
+#include "smartkeep_packet.h"
+
+/* =========================================================================
+ * IPC 消息类型
+ * ========================================================================= */
+
 /**
- * @brief Placeholder payload for the Aggregator -> Algo queue.
+ * @brief Aggregator -> Algo 队列消息
  *
- * Replace this with the real aggregated data structure later.
- * For now it only reserves queue item size.
+ * 已聚合的 50Hz 数据帧 + 各节点最新状态。
  */
 typedef struct {
-    uint8_t reserved[64];
+    mqtt_data_frame_t data_frame;     // 待发布的聚合数据帧
+    node_packet_t     latest[5];      // 各节点最新原始包 (Algo 用于事件检测)
+    bool              node_valid[5];  // 节点数据是否有效 (2s 超时)
 } app_aggregator_algo_msg_t;
 
 /**
- * @brief Placeholder payload for the Algo -> MQTT queue.
+ * @brief Algo -> MQTT 队列消息
  *
- * Replace this with the real publish payload later.
- * For now it only reserves queue item size.
+ * 可携带任一类帧 (data / event / status)。
  */
 typedef struct {
-    uint8_t reserved[64];
+    uint8_t  frame_type;                    // FRAME_TYPE_DATA / EVENT / STATUS
+    char     topic[48];                     // MQTT topic 字符串
+    union {
+        mqtt_data_frame_t   data;           // 194B
+        mqtt_event_frame_t  event;          // 42B
+        mqtt_status_frame_t status;         // 22B
+    } payload;
+    uint16_t payload_len;                   // 实际载荷长度
 } app_algo_mqtt_msg_t;
 
+/* =========================================================================
+ * 会话管理
+ * ========================================================================= */
+
 /**
- * @brief Ring buffer written by Task_UDP_Recv and read by Task_Aggregator.
+ * @brief 全局会话状态 (由 Algo 任务维护)
  */
+typedef struct {
+    uint16_t session_id;        // 当前评估会话 ID
+    uint8_t  task_id;           // 当前任务类型 (TASK_xxx)
+    uint16_t data_frame_seq;    // 数据帧序号
+    uint16_t event_frame_seq;   // 事件帧序号
+    char     device_id[8];      // P4 MAC 后3字节十六进制 "a1b2c3\0"
+} app_session_t;
+
+extern app_session_t g_session;
+
+/* =========================================================================
+ * IPC 全局对象
+ * ========================================================================= */
+
+/** Ring buffer: Task_UDP_Recv -> Task_Aggregator (node_packet_t) */
 extern RingbufHandle_t g_udp_to_aggregator_ringbuf;
 
-/**
- * @brief Placeholder queue written by Task_Aggregator and read by Task_Algo_Engine.
- */
+/** Queue: Task_Aggregator -> Task_Algo_Engine */
 extern QueueHandle_t g_aggregator_to_algo_queue;
 
-/**
- * @brief Placeholder mutex protecting future Algo <-> UI shadow store access.
- */
+/** Mutex: Algo <-> UI shadow store */
 extern SemaphoreHandle_t g_algo_ui_shadow_mutex;
 
-/**
- * @brief Placeholder queue written by Task_Algo_Engine and read by Task_MQTT_Pub.
- */
+/** Queue: Task_Algo_Engine -> Task_MQTT_Pub */
 extern QueueHandle_t g_algo_to_mqtt_queue;
 
+/* =========================================================================
+ * API
+ * ========================================================================= */
+
 /**
- * @brief Create application task skeletons and IPC placeholders.
+ * @brief Create application tasks and IPC objects.
  */
 void app_tasks_create(void);
 

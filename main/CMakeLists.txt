@@ -15,6 +15,8 @@ idf_component_register(
         esp_event
         nvs_flash
         espressif__esp_wifi_remote
+        mqtt                            # ESP-MQTT 客户端
+        esp_timer
         bsp_extra                       # 本地 BSP（提供部分头文件）
 )
 
