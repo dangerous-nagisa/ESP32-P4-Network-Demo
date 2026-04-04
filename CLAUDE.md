@@ -9,7 +9,7 @@
 | 开发框架 | ESP-IDF v5.5.x + FreeRTOS |
 | 角色 | **网关** — 接收 C3 节点 UDP 数据，聚合后经 MQTT 上报云端 |
 | UI | LVGL 9.4.x (MIPI-DSI 显示屏) |
-| 网络 | WiFi STA (esp_wifi_remote) + MQTT (broker.emqx.io) |
+| 网络 | WiFi STA (esp_wifi_remote) + MQTT (EMQX Cloud TLS) |
 
 ---
 
@@ -122,7 +122,7 @@ smartKeep_P4/
 | Task_Aggregator | 20 | 0 | 4KB | 50Hz 聚合所有节点, 构建数据帧 |
 | Task_Algo_Engine | 16 | 1 | 10KB | 事件检测 + 帧格式化 + 状态帧 |
 | Task_LVGL_Handler | 12 | 1 | 20KB | 屏幕 UI (占位) |
-| Task_MQTT_Pub | 8 | 0 | 6KB | MQTT 发布, QoS 分级 |
+| Task_MQTT_Pub | 22 | 1 | 8KB | MQTT 发布, QoS 分级, 数据帧异步(enqueue) |
 | Task_Sys_Monitor | 4 | 0 | 3KB | 堆内存监控 |
 
 ### IPC 数据流
@@ -139,7 +139,11 @@ UDP_Recv ──[ring buffer 4KB]──► Aggregator ──[queue 1]──► Al
 |:---|:---|
 | WiFi SSID | `djrs` |
 | WiFi 密码 | `2661760820` |
-| MQTT Broker | `broker.emqx.io:1883` |
+| MQTT Broker | `mqtts://o1bc1a32.ala.cn-hangzhou.emqxsl.cn:8883` (TLS) |
+| MQTT 用户名 | `djrs` |
+| MQTT 密码 | `111111` |
+| MQTT Client ID | `P4_Main_{device_id}` (device_id = MAC 后 3 字节) |
+| DNS | 手动注入 8.8.8.8 / 114.114.114.114 (esp_wifi_remote 兼容) |
 | UDP 数据端口 | 8888 |
 | 聚合周期 | 20ms (50Hz) |
 | 节点超时 | 2000ms |

@@ -37,9 +37,9 @@
 #define APP_TASK_UDP_RECV_PRIORITY            24
 #define APP_TASK_UDP_RECV_CORE_ID             0
 
-#define APP_TASK_MQTT_PUB_STACK_SIZE          6144
-#define APP_TASK_MQTT_PUB_PRIORITY            8
-#define APP_TASK_MQTT_PUB_CORE_ID             0
+#define APP_TASK_MQTT_PUB_STACK_SIZE          8192
+#define APP_TASK_MQTT_PUB_PRIORITY            22    // 提高优先级，仅次于 UDP_Recv
+#define APP_TASK_MQTT_PUB_CORE_ID             1    // 迁到 Core1，与 UDP/Aggregator 隔离
 
 /* =========================================================================
  * MQTT 配置
@@ -220,9 +220,12 @@ static void Task_MQTT_Pub(void *pvParameters)
         .credentials.username          = MQTT_USERNAME,
         .credentials.authentication.password = MQTT_PASSWORD,
         .credentials.client_id         = client_id,
-        .session.keepalive             = 30,
-        .buffer.size                   = 512,
-        .buffer.out_size               = 512,
+        .session.keepalive             = 120,       // 120s, 给 TLS 留足余量
+        .session.disable_clean_session = false,
+        .buffer.size                   = 8192,      // 接收缓冲 8KB
+        .buffer.out_size               = 8192,      // 发送缓冲 8KB (TLS 帧较大)
+        .network.timeout_ms            = 10000,     // 网络超时 10s
+        .task.stack_size               = 10240,     // MQTT 内部任务栈 (TLS 需要更多栈)
     };
     s_mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
     if (s_mqtt_client == NULL) {
@@ -249,29 +252,46 @@ static void Task_MQTT_Pub(void *pvParameters)
             continue;
         }
 
-        /* 根据帧类型选择 QoS */
+        /* 根据帧类型选择 QoS 和发布方式 */
         int qos;
+        int store = 0; // esp_mqtt_client_enqueue 的 store 参数
+        bool use_enqueue; // true=异步(enqueue), false=同步(publish)
         switch (msg.frame_type) {
         case FRAME_TYPE_DATA:
-            qos = 0;   // 数据帧: QoS0, 50Hz 高频不需确认
+            qos = 0;          // 数据帧: QoS0, 50Hz 高频
+            use_enqueue = true; // 异步发布，不阻塞任务
             break;
         case FRAME_TYPE_EVENT:
-            qos = 1;   // 事件帧: QoS1, 确保送达
+            qos = 1;          // 事件帧: QoS1, 确保送达
+            use_enqueue = false;
             break;
         case FRAME_TYPE_STATUS:
-            qos = 1;   // 状态帧: QoS1
+            qos = 1;          // 状态帧: QoS1
+            use_enqueue = false;
             break;
         default:
             continue;
         }
 
-        int ret = esp_mqtt_client_publish(
-            s_mqtt_client,
-            msg.topic,
-            (const char *)&msg.payload,
-            msg.payload_len,
-            qos,
-            0);     // retain = 0
+        int ret;
+        if (use_enqueue) {
+            ret = esp_mqtt_client_enqueue(
+                s_mqtt_client,
+                msg.topic,
+                (const char *)&msg.payload,
+                msg.payload_len,
+                qos,
+                0,      // retain = 0
+                store);
+        } else {
+            ret = esp_mqtt_client_publish(
+                s_mqtt_client,
+                msg.topic,
+                (const char *)&msg.payload,
+                msg.payload_len,
+                qos,
+                0);     // retain = 0
+        }
 
         if (ret < 0) {
             ESP_LOGW(TAG, "MQTT publish failed: topic=%s len=%d",
