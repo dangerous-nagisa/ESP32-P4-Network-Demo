@@ -22,9 +22,10 @@
 #define APP_TASK_ALGO_ENGINE_PRIORITY         16
 #define APP_TASK_ALGO_ENGINE_CORE_ID          1
 
-#define APP_TASK_LVGL_HANDLER_STACK_SIZE      20480
-#define APP_TASK_LVGL_HANDLER_PRIORITY        12
-#define APP_TASK_LVGL_HANDLER_CORE_ID         1
+/* LVGL Handler 任务已禁用 */
+// #define APP_TASK_LVGL_HANDLER_STACK_SIZE      20480
+// #define APP_TASK_LVGL_HANDLER_PRIORITY        12
+// #define APP_TASK_LVGL_HANDLER_CORE_ID         1
 
 #define APP_TASK_SYS_MONITOR_STACK_SIZE       3072
 #define APP_TASK_SYS_MONITOR_PRIORITY         4
@@ -33,7 +34,7 @@
 /* IPC 尺寸 */
 #define UDP_TO_AGGREGATOR_RINGBUF_SIZE        4096   // ~90 个 node_packet_t
 #define AGGREGATOR_TO_ALGO_QUEUE_LENGTH       4
-#define ALGO_TO_MQTT_QUEUE_LENGTH             8
+#define ALGO_TO_MQTT_QUEUE_LENGTH             64   /* 增大队列深度，避免 50Hz 丢包 */
 
 /* 聚合参数 */
 #define AGGREGATOR_PERIOD_MS                  20     // 50 Hz 聚合周期
@@ -100,20 +101,31 @@ static void Task_Aggregator(void *pvParameters)
 
         /* --- 从 ring buffer 取出所有可用包 --- */
         size_t item_size = 0;
+        int recv_cnt = 0;
         for (;;) {
             void *item = xRingbufferReceive(g_udp_to_aggregator_ringbuf,
                                             &item_size, 0);
             if (item == NULL) break;
 
+            recv_cnt++;
             if (item_size == sizeof(node_packet_t)) {
                 const node_packet_t *pkt = (const node_packet_t *)item;
                 uint8_t idx = pkt->node_id - 1;
                 if (idx < SMARTKEEP_NODE_MAX) {
                     memcpy(&latest[idx], pkt, sizeof(node_packet_t));
                     last_recv_us[idx] = esp_timer_get_time();
+                    ESP_LOGD(TAG, "AGG: recv node=%d seq=%d ax=%d ay=%d az=%d",
+                             pkt->node_id, pkt->seq,
+                             pkt->accel[0], pkt->accel[1], pkt->accel[2]);
+                } else {
+                    ESP_LOGW(TAG, "AGG: node_id=%d out of range!", pkt->node_id);
                 }
             }
             vRingbufferReturnItem(g_udp_to_aggregator_ringbuf, item);
+        }
+
+        if (recv_cnt > 0) {
+            ESP_LOGD(TAG, "AGG: rx %d packets from ringbuf", recv_cnt);
         }
 
         /* --- 构建聚合消息 --- */
@@ -127,12 +139,14 @@ static void Task_Aggregator(void *pvParameters)
         msg.data_frame.task_id    = g_session.task_id;
 
         uint8_t mask = 0;
+        uint8_t valid_nodes = 0;
         for (int i = 0; i < SMARTKEEP_NODE_MAX; i++) {
             bool valid = (last_recv_us[i] > 0) &&
                          ((now_us - last_recv_us[i]) < (NODE_TIMEOUT_MS * 1000LL));
             msg.node_valid[i] = valid;
 
             if (valid) {
+                valid_nodes++;
                 mask |= (1 << i);
                 memcpy(&msg.latest[i], &latest[i], sizeof(node_packet_t));
 
@@ -145,13 +159,23 @@ static void Task_Aggregator(void *pvParameters)
                 nd->step_flag = latest[i].step_flag;
                 nd->rssi      = 0;  // TODO: C3 暂未上报 RSSI
                 nd->seq       = latest[i].seq;
+
+                ESP_LOGD(TAG, "AGG: node[%d] valid, ts_diff=%lldms",
+                         i + 1, (now_us - last_recv_us[i]) / 1000);
+            } else if (last_recv_us[i] > 0) {
+                ESP_LOGD(TAG, "AGG: node[%d] TIMEOUT, ts_diff=%lldms",
+                         i + 1, (now_us - last_recv_us[i]) / 1000);
             }
         }
         msg.data_frame.node_mask = mask;
 
         /* 只有至少一个节点在线才发送 */
         if (mask != 0) {
+            ESP_LOGD(TAG, "AGG: sending frame, mask=0x%02x (%d nodes valid), ts=%u",
+                     mask, valid_nodes, now_ms);
             xQueueOverwrite(g_aggregator_to_algo_queue, &msg);
+        } else {
+            ESP_LOGD(TAG, "AGG: no valid nodes, skipped");
         }
     }
 }
@@ -186,6 +210,12 @@ static void Task_Algo_Engine(void *pvParameters)
             /* 即使没数据也检查是否该发状态帧 */
             goto check_status;
         }
+
+        /* 收到数据帧，打印调试信息 */
+        ESP_LOGD(TAG, "ALGO: rx data frame, mask=0x%02x, task=%d, session=%04x",
+                 agg_msg.data_frame.node_mask,
+                 agg_msg.data_frame.task_id,
+                 agg_msg.data_frame.session_id);
 
         /* --- 1. 数据帧 → MQTT --- */
         {
@@ -286,9 +316,9 @@ static void Task_Algo_Engine(void *pvParameters)
 }
 
 /* =========================================================================
- * Task_LVGL_Handler (占位)
+ * Task_LVGL_Handler (已禁用)
  * ========================================================================= */
-
+#if 0
 static void Task_LVGL_Handler(void *pvParameters)
 {
     (void)pvParameters;
@@ -298,6 +328,7 @@ static void Task_LVGL_Handler(void *pvParameters)
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
+#endif
 
 /* =========================================================================
  * Task_Sys_Monitor (占位)
@@ -353,10 +384,11 @@ static void app_tasks_create_workers(void)
         APP_TASK_ALGO_ENGINE_PRIORITY, NULL, APP_TASK_ALGO_ENGINE_CORE_ID);
     assert(ret == pdPASS);
 
-    ret = xTaskCreatePinnedToCore(Task_LVGL_Handler, "LVGL_Handler",
-        APP_TASK_LVGL_HANDLER_STACK_SIZE, NULL,
-        APP_TASK_LVGL_HANDLER_PRIORITY, NULL, APP_TASK_LVGL_HANDLER_CORE_ID);
-    assert(ret == pdPASS);
+    /* LVGL Handler 任务已禁用 */
+    // ret = xTaskCreatePinnedToCore(Task_LVGL_Handler, "LVGL_Handler",
+    //     APP_TASK_LVGL_HANDLER_STACK_SIZE, NULL,
+    //     APP_TASK_LVGL_HANDLER_PRIORITY, NULL, APP_TASK_LVGL_HANDLER_CORE_ID);
+    // assert(ret == pdPASS);
 
     ret = xTaskCreatePinnedToCore(Task_Sys_Monitor, "SysMonitor",
         APP_TASK_SYS_MONITOR_STACK_SIZE, NULL,
