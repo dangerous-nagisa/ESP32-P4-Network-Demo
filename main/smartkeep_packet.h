@@ -24,7 +24,7 @@ extern "C" {
  * 常量定义
  * ========================================================================= */
 
-#define SMARTKEEP_NODE_MAX      5
+#define SMARTKEEP_NODE_MAX      3
 #define SMARTKEEP_UDP_PORT      8888
 
 /* frame_type 编码 */
@@ -108,14 +108,14 @@ typedef struct __attribute__((packed)) {
     uint8_t  task_id;       // 任务类型
     uint8_t  reserved;      // 对齐保留
 
-    /* 节点数据 180B */
-    node_data_t nodes[5];   // 5 × 36 = 180
+    /* 节点数据 108B */
+    node_data_t nodes[SMARTKEEP_NODE_MAX];   // 3 × 36 = 108
 
     /* 帧尾 2B */
     uint16_t crc16;         // CRC-16/CCITT
 } mqtt_data_frame_t;        // 194 字节
 
-_Static_assert(sizeof(mqtt_data_frame_t) == 194, "mqtt_data_frame_t size mismatch");
+_Static_assert(sizeof(mqtt_data_frame_t) == 122, "mqtt_data_frame_t size mismatch (3 nodes)");
 
 /* =========================================================================
  * P4 → MQTT: 事件帧 (42 字节, 触发式)
@@ -151,8 +151,8 @@ typedef struct __attribute__((packed)) {
     uint16_t session_id;
     uint32_t uptime_s;              // P4 运行时间 (s)
 
-    uint8_t  battery[5];            // 各节点电量 0~100%
-    int8_t   rssi[5];               // 各节点 RSSI (dBm)
+    uint8_t  battery[SMARTKEEP_NODE_MAX];  // 各节点电量 0~100%
+    int8_t   rssi[SMARTKEEP_NODE_MAX];     // 各节点 RSSI (dBm)
 
     uint8_t  p4_battery;
     uint8_t  wifi_rssi;             // P4 到路由器 RSSI
@@ -160,9 +160,9 @@ typedef struct __attribute__((packed)) {
     uint8_t  task_id;
 
     uint8_t  crc8;
-} mqtt_status_frame_t;              // 22 字节
+} mqtt_status_frame_t;              // 18 字节 (3节点)
 
-_Static_assert(sizeof(mqtt_status_frame_t) == 23, "mqtt_status_frame_t size mismatch");
+_Static_assert(sizeof(mqtt_status_frame_t) == 19, "mqtt_status_frame_t size mismatch (3 nodes)");
 
 /* =========================================================================
  * CRC 工具函数

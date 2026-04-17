@@ -236,7 +236,8 @@ static void Task_Algo_Engine(void *pvParameters)
             xQueueSend(g_algo_to_mqtt_queue, &mqtt_msg, 0);
         }
 
-        /* --- 2. 事件帧: 检测步态事件 --- */
+        /* --- 2. 事件帧: 检测步态事件 (暂时禁用) --- */
+#if 0
         for (int i = 0; i < SMARTKEEP_NODE_MAX; i++) {
             if (!agg_msg.node_valid[i]) continue;
 
@@ -273,9 +274,11 @@ static void Task_Algo_Engine(void *pvParameters)
             evt_msg.payload_len = sizeof(mqtt_event_frame_t);
             xQueueSend(g_algo_to_mqtt_queue, &evt_msg, 0);
         }
+#endif
 
     check_status:
-        /* --- 3. 状态帧: 1 Hz --- */
+        /* --- 3. 状态帧: 1 Hz (暂时禁用) --- */
+#if 0
         {
             int64_t now_us = esp_timer_get_time();
             if ((now_us - last_status_us) >= STATUS_INTERVAL_US) {
@@ -312,6 +315,7 @@ static void Task_Algo_Engine(void *pvParameters)
                 xQueueSend(g_algo_to_mqtt_queue, &st_msg, 0);
             }
         }
+#endif
     }
 }
 

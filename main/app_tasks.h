@@ -23,9 +23,9 @@ extern "C" {
  * 已聚合的 50Hz 数据帧 + 各节点最新状态。
  */
 typedef struct {
-    mqtt_data_frame_t data_frame;     // 待发布的聚合数据帧
-    node_packet_t     latest[5];      // 各节点最新原始包 (Algo 用于事件检测)
-    bool              node_valid[5];  // 节点数据是否有效 (2s 超时)
+    mqtt_data_frame_t data_frame;                      // 待发布的聚合数据帧
+    node_packet_t     latest[SMARTKEEP_NODE_MAX];      // 各节点最新原始包 (Algo 用于事件检测)
+    bool              node_valid[SMARTKEEP_NODE_MAX];  // 节点数据是否有效 (2s 超时)
 } app_aggregator_algo_msg_t;
 
 /**
@@ -37,9 +37,9 @@ typedef struct {
     uint8_t  frame_type;                    // FRAME_TYPE_DATA / EVENT / STATUS
     char     topic[48];                     // MQTT topic 字符串
     union {
-        mqtt_data_frame_t   data;           // 194B
+        mqtt_data_frame_t   data;           // 122B (3 nodes)
         mqtt_event_frame_t  event;          // 42B
-        mqtt_status_frame_t status;         // 22B
+        mqtt_status_frame_t status;         // 19B (3 nodes)
     } payload;
     uint16_t payload_len;                   // 实际载荷长度
 } app_algo_mqtt_msg_t;
