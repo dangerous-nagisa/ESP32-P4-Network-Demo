@@ -1,7 +1,20 @@
-**/squareline/backup/**
-**/squareline/autosave/**
-components/lvgl/**
-/build/
-/managed_components/
-/.vscode/
-/sdkconfig.old
+# Build artifacts
+build/
+sdkconfig
+sdkconfig.old
+
+# Dependencies
+managed_components/
+dependencies.lock
+
+# IDE
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db

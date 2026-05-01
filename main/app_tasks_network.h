@@ -7,17 +7,12 @@ extern "C" {
 #include "esp_err.h"
 
 /**
- * @brief Bring up WiFi STA and block until an IPv4 address is acquired.
+ * @brief Initialize WiFi STA and block until connected.
  *
- * The function returns only after the station is connected and has an IP,
- * or when retries are exhausted / timeout is reached.
+ * Uses ESP-Hosted (SDIO) to connect to external WiFi chip.
+ * Returns only after connected with IP, or on failure/timeout.
  */
 esp_err_t app_network_bringup_sta(void);
-
-/**
- * @brief Create network-related FreeRTOS worker tasks.
- */
-void app_network_tasks_create(void);
 
 #ifdef __cplusplus
 }

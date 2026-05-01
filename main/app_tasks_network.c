@@ -1,6 +1,5 @@
 #include "app_tasks_network.h"
 
-#include <assert.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -13,43 +12,16 @@
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
-#include "lwip/sockets.h"
 #include "lwip/dns.h"
-#include "mqtt_client.h"
-
-#include "app_tasks.h"
-#include "smartkeep_packet.h"
 
 /* =========================================================================
  * WiFi 配置
  * ========================================================================= */
 
-#define APP_WIFI_STA_SSID "djrs"
-#define APP_WIFI_STA_PASSWORD "2661760820"
+#define APP_WIFI_STA_SSID "YOUR_SSID"
+#define APP_WIFI_STA_PASSWORD "YOUR_PASSWORD"
 #define APP_WIFI_STA_MAX_RETRY 5
 #define APP_WIFI_STA_CONNECT_TIMEOUT_MS 30000
-
-/* =========================================================================
- * 任务参数
- * ========================================================================= */
-
-#define APP_TASK_UDP_RECV_STACK_SIZE 4096
-#define APP_TASK_UDP_RECV_PRIORITY 24
-#define APP_TASK_UDP_RECV_CORE_ID 0
-
-#define APP_TASK_MQTT_PUB_STACK_SIZE 8192
-#define APP_TASK_MQTT_PUB_PRIORITY 22 // 提高优先级，仅次于 UDP_Recv
-#define APP_TASK_MQTT_PUB_CORE_ID 1   // 迁到 Core1，与 UDP/Aggregator 隔离
-
-/* =========================================================================
- * MQTT 配置
- * ========================================================================= */
-
-// MQTT Broker 配置 - 自建服务器（非 TLS）
-#define MQTT_BROKER_URI "mqtt://101.132.80.40:1883"
-#define MQTT_USERNAME "djrs"
-#define MQTT_PASSWORD "111111"
-#define MQTT_CLIENT_ID_PFX "P4_Main_" // 后面拼接 device_id
 
 /* =========================================================================
  * WiFi 内部状态
@@ -66,265 +38,10 @@ static esp_event_handler_instance_t s_wifi_any_id_handler;
 static esp_event_handler_instance_t s_ip_got_ip_handler;
 static bool s_wifi_stack_initialized = false;
 static bool s_wifi_started = false;
-static bool s_network_tasks_created = false;
 static int s_wifi_retry_count = 0;
 
-/* MQTT 客户端句柄 (Task_MQTT_Pub 使用) */
-static esp_mqtt_client_handle_t s_mqtt_client = NULL;
-static volatile bool s_mqtt_connected = false;
-static volatile bool s_mqtt_ready = false; // MQTT 内部完全就绪
-static uint8_t s_mqtt_reconnect_cnt = 0;
-
 /* =========================================================================
- * Task_UDP_Recv — 接收 C3 节点 UDP 广播
- * ========================================================================= */
-
-static void Task_UDP_Recv(void *pvParameters)
-{
-    (void)pvParameters;
-    ESP_LOGI(TAG, "Task_UDP_Recv started");
-
-    /* 创建 UDP socket */
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (sock < 0)
-    {
-        ESP_LOGE(TAG, "UDP socket create failed: errno=%d", errno);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    /* 绑定端口 */
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(SMARTKEEP_UDP_PORT),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0)
-    {
-        ESP_LOGE(TAG, "UDP bind port %d failed: errno=%d", SMARTKEEP_UDP_PORT, errno);
-        close(sock);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "UDP listening on :%d", SMARTKEEP_UDP_PORT);
-
-    uint8_t rx_buf[64];
-    struct sockaddr_in src_addr;
-    socklen_t addr_len;
-    uint32_t pkt_cnt = 0;
-    uint32_t crc_err_cnt = 0;
-
-    for (;;)
-    {
-        addr_len = sizeof(src_addr);
-        int n = recvfrom(sock, rx_buf, sizeof(rx_buf), 0,
-                         (struct sockaddr *)&src_addr, &addr_len);
-
-        if (n != SMARTKEEP_PKT_SIZE)
-            continue;
-
-        /* CRC 校验 */
-        const node_packet_t *pkt = (const node_packet_t *)rx_buf;
-        if (!smartkeep_pkt_verify(pkt))
-        {
-            crc_err_cnt++;
-            if ((crc_err_cnt % 100) == 1)
-            {
-                ESP_LOGW(TAG, "CRC error count: %lu", (unsigned long)crc_err_cnt);
-            }
-            continue;
-        }
-
-        /* 有效包 → ring buffer */
-        BaseType_t ok = xRingbufferSend(g_udp_to_aggregator_ringbuf,
-                                        rx_buf, SMARTKEEP_PKT_SIZE,
-                                        0); // 不等待
-        if (ok != pdTRUE)
-        {
-            /* ring buffer 满，丢弃（正常，Aggregator 跟不上时偶尔发生） */
-        }
-
-        pkt_cnt++;
-
-        /* 每 100 包打印一次节点 ID 统计 */
-        if ((pkt_cnt % 100) == 0)
-        {
-            ESP_LOGI(TAG, "UDP rx: node_id=%d seq=%d total=%lu",
-                     pkt->node_id, pkt->seq, (unsigned long)pkt_cnt);
-        }
-    }
-}
-
-/* =========================================================================
- * MQTT 事件处理
- * ========================================================================= */
-
-static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
-                               int32_t event_id, void *event_data)
-{
-    (void)handler_args;
-    esp_mqtt_event_handle_t event = event_data;
-
-    switch ((esp_mqtt_event_id_t)event_id)
-    {
-    case MQTT_EVENT_CONNECTED:
-        ESP_LOGI(TAG, "MQTT connected to broker");
-        s_mqtt_connected = true;
-        s_mqtt_ready = false;
-        // 连接成功后订阅一个主题，确保 MQTT 内部完全就绪
-        int sub_id = esp_mqtt_client_subscribe(s_mqtt_client, "smartkeep/+/+/ack", 0);
-        ESP_LOGI(TAG, "MQTT subscribing to ack topic, sub_id=%d", sub_id);
-        break;
-
-    case MQTT_EVENT_SUBSCRIBED:
-        ESP_LOGI(TAG, "MQTT subscribed (msg_id=%d), ready to publish", event->msg_id);
-        s_mqtt_ready = true;
-        break;
-
-    case MQTT_EVENT_DISCONNECTED:
-        ESP_LOGW(TAG, "MQTT disconnected");
-        s_mqtt_connected = false;
-        s_mqtt_ready = false;
-        s_mqtt_reconnect_cnt++;
-        break;
-
-    case MQTT_EVENT_ERROR:
-        ESP_LOGE(TAG, "MQTT error: error_type=%d",
-                 event->error_handle->error_type);
-        s_mqtt_ready = false;
-        break;
-
-    default:
-        break;
-    }
-}
-
-/* =========================================================================
- * Task_MQTT_Pub — 从队列取帧发布到 MQTT
- * ========================================================================= */
-
-static void Task_MQTT_Pub(void *pvParameters)
-{
-    (void)pvParameters;
-    ESP_LOGI(TAG, "Task_MQTT_Pub started, waiting for DNS to stabilize...");
-    vTaskDelay(pdMS_TO_TICKS(3000));
-
-    /* 构造唯一 client_id: "P4_Main_a1b2c3" */
-    char client_id[24];
-    snprintf(client_id, sizeof(client_id), "%s%s", MQTT_CLIENT_ID_PFX, g_session.device_id);
-
-    /* 初始化 MQTT 客户端 */
-    const esp_mqtt_client_config_t mqtt_cfg = {
-        .broker.address.uri = MQTT_BROKER_URI,
-        // 非 TLS 不需要证书
-        .credentials.username = MQTT_USERNAME,
-        .credentials.authentication.password = MQTT_PASSWORD,
-        .credentials.client_id = client_id,
-        .session.keepalive = 120,
-        .session.disable_clean_session = false,
-        .buffer.size = 8192,
-        .buffer.out_size = 8192,
-        .network.timeout_ms = 10000,
-        .task.stack_size = 8192,
-    };
-    s_mqtt_client = esp_mqtt_client_init(&mqtt_cfg);
-    if (s_mqtt_client == NULL)
-    {
-        ESP_LOGE(TAG, "MQTT client init failed");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    esp_mqtt_client_register_event(s_mqtt_client, ESP_EVENT_ANY_ID,
-                                   mqtt_event_handler, NULL);
-    esp_mqtt_client_start(s_mqtt_client);
-
-    ESP_LOGI(TAG, "MQTT client started, broker=%s", MQTT_BROKER_URI);
-
-    app_algo_mqtt_msg_t msg;
-
-    // 统计变量
-    uint32_t data_frame_cnt = 0;
-    uint32_t status_frame_cnt = 0;
-    int64_t last_stat_us = esp_timer_get_time();
-
-    for (;;)
-    {
-        if (xQueueReceive(g_algo_to_mqtt_queue, &msg, pdMS_TO_TICKS(100)) != pdTRUE)
-        {
-            continue;
-        }
-
-        // 检查连接和就绪状态
-        if (!s_mqtt_connected)
-        {
-            continue;
-        }
-
-        // 等待 MQTT 内部就绪
-        if (!s_mqtt_ready)
-        {
-            for (int i = 0; i < 20 && !s_mqtt_ready; i++)
-            {
-                vTaskDelay(pdMS_TO_TICKS(50));
-            }
-            if (!s_mqtt_ready)
-            {
-                continue;
-            }
-        }
-
-        /* 根据帧类型选择 QoS */
-        int qos;
-        switch (msg.frame_type)
-        {
-        case FRAME_TYPE_DATA:
-            qos = 0; // 数据帧用 QoS 0，高频低延迟
-            data_frame_cnt++;
-            break;
-        case FRAME_TYPE_EVENT:
-            qos = 1;
-            break;
-        case FRAME_TYPE_STATUS:
-            qos = 1;
-            status_frame_cnt++;
-            break;
-        default:
-            continue;
-        }
-
-        int ret = esp_mqtt_client_publish(
-            s_mqtt_client,
-            msg.topic,
-            (const char *)&msg.payload,
-            msg.payload_len,
-            qos,
-            0);
-
-        if (ret < 0)
-        {
-            ESP_LOGW(TAG, "MQTT publish failed: ret=%d, topic=%s", ret, msg.topic);
-        }
-        // ret >= 0 表示成功，ret 是 msg_id
-
-        // 每秒打印统计
-        int64_t now_us = esp_timer_get_time();
-        if ((now_us - last_stat_us) >= 1000000)
-        {
-            ESP_LOGI(TAG, "MQTT: %lu data/s, %lu status/s, queue=%d",
-                     (unsigned long)data_frame_cnt,
-                     (unsigned long)status_frame_cnt,
-                     (int)uxQueueMessagesWaiting(g_algo_to_mqtt_queue));
-            data_frame_cnt = 0;
-            status_frame_cnt = 0;
-            last_stat_us = now_us;
-        }
-    }
-}
-
-/* =========================================================================
- * WiFi 事件处理 + 初始化 (保持原有逻辑)
+ * WiFi 事件处理
  * ========================================================================= */
 
 static void app_network_event_handler(void *arg,
@@ -391,6 +108,10 @@ static void app_network_event_handler(void *arg,
     }
 }
 
+/* =========================================================================
+ * NVS 初始化
+ * ========================================================================= */
+
 static esp_err_t app_network_init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -404,6 +125,10 @@ static esp_err_t app_network_init_nvs(void)
 
     return err;
 }
+
+/* =========================================================================
+ * 协议栈初始化
+ * ========================================================================= */
 
 static esp_err_t app_network_prepare_stack(void)
 {
@@ -477,6 +202,10 @@ static esp_err_t app_network_prepare_stack(void)
     return ESP_OK;
 }
 
+/* =========================================================================
+ * WiFi STA 连接
+ * ========================================================================= */
+
 esp_err_t app_network_bringup_sta(void)
 {
     EventBits_t bits;
@@ -549,32 +278,4 @@ esp_err_t app_network_bringup_sta(void)
 
     ESP_LOGE(TAG, "WiFi STA bring-up timed out after %d ms", APP_WIFI_STA_CONNECT_TIMEOUT_MS);
     return ESP_ERR_TIMEOUT;
-}
-
-void app_network_tasks_create(void)
-{
-    BaseType_t ret;
-
-    if (s_network_tasks_created)
-    {
-        ESP_LOGW(TAG, "network tasks already created, skip");
-        return;
-    }
-
-    ret = xTaskCreatePinnedToCore(
-        Task_UDP_Recv, "UDP_Recv",
-        APP_TASK_UDP_RECV_STACK_SIZE, NULL,
-        APP_TASK_UDP_RECV_PRIORITY, NULL,
-        APP_TASK_UDP_RECV_CORE_ID);
-    assert(ret == pdPASS);
-
-    ret = xTaskCreatePinnedToCore(
-        Task_MQTT_Pub, "MQTT_Pub",
-        APP_TASK_MQTT_PUB_STACK_SIZE, NULL,
-        APP_TASK_MQTT_PUB_PRIORITY, NULL,
-        APP_TASK_MQTT_PUB_CORE_ID);
-    assert(ret == pdPASS);
-
-    s_network_tasks_created = true;
-    ESP_LOGI(TAG, "network tasks created (UDP_Recv + MQTT_Pub)");
 }
